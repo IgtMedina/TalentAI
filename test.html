@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>talentAI – AI CV ranking for iGT teams</title>
+<title>TEST – talentAI</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Public+Sans:wght@400;500;600&display=swap">
 <style>
@@ -104,6 +104,7 @@ footer b{color:#fff;font-family:"Bricolage Grotesque",sans-serif;font-size:1.1re
 </style>
 </head>
 <body>
+<div style="background:#f2b441;color:#0f1b2d;text-align:center;padding:6px;font:600 14px sans-serif">TEST VERSION (shows the real error reason)</div>
 <header class="nav"><div class="in"><a class="brand" href="#top">talentAI</a><a href="#how">How it works</a><a href="#app">Rank CVs</a><a href="#use">Responsible use</a></div></header>
 <section class="hero" id="top"><div class="in">
 <div><h1>Find the best CVs in minutes, not days.</h1>
@@ -213,13 +214,25 @@ window.TALENTAI_CONFIG={endpoint:"https://polished-dawn-05b9talentai.anasmah941.
    async set(d){const r=await call("/db/set",{collection:n,id,data:d});if(!r.ok)throw new Error("save failed");await refresh(n)},
    async delete(){const r=await call("/db/delete",{collection:n,id});if(!r.ok)throw new Error("delete failed");await refresh(n)}}}
  };
+
+ function parseLoose(text){
+  text=String(text||"");
+  const a=text.indexOf("{"),b=text.lastIndexOf("}");
+  if(a>=0&&b>a){try{return JSON.parse(text.slice(a,b+1))}catch(_){}}
+  const num=/"score"\s*:\s*"?(\d+(?:\.\d+)?)/.exec(text);
+  if(!num)throw new Error("AI answer was not valid JSON: "+text.replace(/\s+/g," ").slice(0,80));
+  const str=k=>{const m=new RegExp('"'+k+'"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"').exec(text);return m?m[1]:""};
+  const arr=k=>{const m=new RegExp('"'+k+'"\\s*:\\s*\\[([^\\]]*)').exec(text);return m?[...m[1].matchAll(/"((?:[^"\\\\]|\\\\.)*)"/g)].map(x=>x[1]):[]};
+  const el=/"eligible"\s*:\s*(true|false)/.exec(text);
+  return{name:str("name"),summary:str("summary"),score:+num[1],eligible:el?el[1]==="true":true,strengths:arr("strengths"),gaps:arr("gaps")};
+ }
  const sample={json:async prompt=>{
   const r=await call("/ai",{prompt});
   if(r.status===401)throw{code:"not_granted"};
   if(r.status===429)throw{code:"rate_limited"};
   if(!r.ok){let j={};try{j=await r.json()}catch(_){}throw new Error("AI error "+r.status+": "+(j.error||"")+(j.detail?" - "+j.detail:""))}
   const {text}=await r.json();
-  try{return JSON.parse(text.slice(text.indexOf("{"),text.lastIndexOf("}")+1))}catch(_){throw new Error("AI answer was not valid JSON: "+String(text).slice(0,80))}
+  return parseLoose(text);
  }};
  const downloads={async save({filename,data}){
   const u=URL.createObjectURL(new Blob([data],{type:"text/csv;charset=utf-8"}));
