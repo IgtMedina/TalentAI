@@ -63,6 +63,7 @@ summary{cursor:pointer;color:var(--acc);font-size:14px;font-weight:600}
 .vd{font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px}.vd.ok{background:var(--okbg);color:var(--ok)}.vd.no{background:var(--badbg);color:var(--bad)}.vd.mid{background:var(--bg);color:var(--acc);border:1px solid var(--line)}
 .note{font-size:13px;color:var(--mute);margin-top:26px;max-width:68ch}
 [hidden]{display:none!important}
+.grp{margin:8px 0 14px;padding-left:12px;border-left:3px solid var(--line)}.gh{display:flex;align-items:center;gap:10px;margin-bottom:4px}.arow{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}.an{font-weight:600;flex:1}.as{font:700 1.1rem "Bricolage Grotesque",sans-serif;min-width:3.2em;text-align:right}
 
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -165,6 +166,12 @@ footer b{color:#fff;font-family:"Bricolage Grotesque",sans-serif;font-size:1.1re
 <div id="results"></div>
 </div>
 
+<div class="panel" id="allbox" hidden>
+<h2>All CVs</h2>
+<p class="hint">Every CV, grouped by category and opportunity. Each CV stays in its own opportunity.</p>
+<div class="bar2"><input type="text" id="q" placeholder="Search a name" aria-label="Search a name" style="max-width:260px"><div class="row"><button class="x" id="csvall" hidden>Download all as CSV</button></div></div>
+<div id="all"></div>
+</div>
 
 </div></section>
 
@@ -255,7 +262,7 @@ const status=(t,err)=>{const s=$("#status");s.textContent=t;s.className=err?"err
 (async()=>{
   try{sample=await window.claude.use("sample")}catch(e){}
   try{db=await window.claude.use("db")}catch(e){}
-  try{dl=await window.claude.use("downloads");if(dl)$("#csv").hidden=false}catch(e){}
+  try{dl=await window.claude.use("downloads");if(dl){$("#csv").hidden=false;$("#csvall").hidden=false}}catch(e){}
   if(db){
     db.collection("pools").onSnapshot(s=>{POOLS=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));render()},()=>status("Shared data could not be reached.",true));
     db.collection("cands").onSnapshot(s=>{CANDS=s.docs.map(d=>({...d.data(),id:d.id}));render()},()=>{});
@@ -326,6 +333,22 @@ async function run(jobs){
   status(ok+" CV"+(ok===1?"":"s")+" scored."+(bad.length?" Problem with: "+bad.join("; "):""),bad.length>0);
 }
 
+function renderAll(){
+  const q=($("#q").value||"").trim().toLowerCase();
+  $("#allbox").hidden=!CANDS.length;
+  if(!CANDS.length)return;
+  const groups={};
+  POOLS.forEach(p=>{
+    const cs=CANDS.filter(c=>c.poolId===p.id&&(!q||(c.name||"").toLowerCase().includes(q)||(c.file||"").toLowerCase().includes(q)));
+    if(!cs.length)return;
+    const k=p.cat||"Other";(groups[k]=groups[k]||[]).push({p,cs:cs.sort((a,b)=>b.score-a.score)});
+  });
+  const keys=Object.keys(groups).sort();
+  $("#all").innerHTML=keys.length?keys.map(k=>{
+    const n=groups[k].reduce((s,x)=>s+x.cs.length,0);
+    return `<details open><summary>${esc(k)} (${n} CV${n===1?"":"s"})</summary>`+groups[k].map(({p,cs})=>`<div class="grp"><div class="gh"><b>${esc(p.title)}</b><button class="x" data-open="${esc(p.id)}">Open</button></div>`+cs.map(c=>`<div class="arow"><span class="an">${esc(c.name)}</span><span class="vd ${verdict(c)[1]}">${verdict(c)[0]}</span><span class="as">${c.score}%</span></div>`).join("")+`</div>`).join("")+`</details>`;
+  }).join(""):'<p class="empty">No CV matches your search.</p>';
+}
 const verdict=c=>c.eligible===false||c.score<50?["Not suitable","no"]:c.score>=70?["Suitable","ok"]:["Possible","mid"];
 function render(){
   const cats=[...new Set([...DEFAULT_CATS,...POOLS.map(p=>p.cat||"Other")])];
@@ -341,6 +364,7 @@ function render(){
   $("#catempty").hidden=inCat.length>0;$("#catempty").textContent="No opportunities in "+cat+" yet. Add the first one below.";
   $("#newsum").textContent=inCat.length?"Add another opportunity":"Add an opportunity";
   if(!inCat.length)$("#newpool").open=true;
+  renderAll();
   if(!pool)return;
   $("#pool").innerHTML=inCat.map(p=>`<option value="${esc(p.id)}"${p.id===cur?" selected":""}>${esc(p.title)} (${CANDS.filter(c=>c.poolId===p.id).length} CVs)</option>`).join("");
   $("#fname").textContent=pool.title;
@@ -354,9 +378,10 @@ function render(){
     +`<button class="x" data-dc="${esc(c.id)}">Remove</button></div>`).join(""):`<p class="empty">${all.length?"No CV reaches "+min+"%. Lower the filter to see more.":"No CVs yet. Drop them in step 2 and the ranking appears here."}</p>`;
 }
 
-document.addEventListener("click",e=>{const d=e.target.dataset||{};if(d.dc)delCand(d.dc);if(d.cat){cat=d.cat;cur="";want="";$("#p-cat").value=cat;render()}});
+document.addEventListener("click",e=>{const d=e.target.dataset||{};if(d.dc)delCand(d.dc);if(d.open){const p=POOLS.find(x=>x.id===d.open);if(p){cat=p.cat||"Other";cur=p.id;want="";$("#p-cat").value=cat;render();$("#rankbox").scrollIntoView({behavior:"smooth"})}}if(d.cat){cat=d.cat;cur="";want="";$("#p-cat").value=cat;render()}});
 $("#pool").onchange=e=>{cur=e.target.value;render()};
 $("#min").oninput=render;
+$("#q").oninput=renderAll;
 $("#add-pool").onclick=async()=>{
   const title=$("#p-title").value.trim();if(!title){$("#p-title").focus();return}
   const c=$("#p-cat").value.trim()||"Other";
@@ -375,6 +400,14 @@ $("#delpool").onclick=()=>{
   const b=$("#delpool");
   if(b.dataset.sure){delete b.dataset.sure;b.textContent="Delete opportunity";delPool(cur)}
   else{b.dataset.sure="1";b.textContent="Click again to delete this opportunity and its CVs";setTimeout(()=>{delete b.dataset.sure;b.textContent="Delete opportunity"},4000)}
+};
+$("#csvall").onclick=async()=>{
+  if(!dl)return;
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const rows=[];
+  POOLS.slice().sort((a,b)=>(a.cat||"").localeCompare(b.cat||"")).forEach(p=>{CANDS.filter(c=>c.poolId===p.id).sort((a,b)=>b.score-a.score).forEach((c,i)=>rows.push([p.cat||"Other",p.title,i+1,c.name,c.score+"%",verdict(c)[0],c.summary,c.strengths.join("; "),c.gaps.join("; "),c.file].map(q).join(",")))});
+  const data="\ufeff"+["Category,Opportunity,Rank,Name,Score,Verdict,Summary,Strengths,Gaps,File"].concat(rows).join("\n");
+  try{await dl.save({filename:"talentai-all-cvs.csv",data})}catch(e){}
 };
 $("#csv").onclick=async()=>{
   const pool=POOLS.find(p=>p.id===cur);if(!pool||!dl)return;
