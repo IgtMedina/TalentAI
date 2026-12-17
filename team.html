@@ -69,6 +69,7 @@ summary{cursor:pointer;color:var(--acc);font-size:14px;font-weight:600}
 #gstatus,#mstatus{margin:10px 0 0;font-size:14px;color:var(--mute);min-height:1.4em}
 #gstatus.err,#mstatus.err{color:var(--bad)}
 .empty{color:var(--mute)}
+.tbw{overflow-x:auto}table.tb{width:100%;border-collapse:collapse;font-size:14px}.tb th,.tb td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}.tb th{color:var(--mute);font-weight:600}
 [hidden]{display:none!important}
 footer{background:#0b1f3a;color:#c9d8ee;padding:26px 0;font-size:14px;margin-top:40px}
 </style>
@@ -88,7 +89,7 @@ footer{background:#0b1f3a;color:#c9d8ee;padding:26px 0;font-size:14px;margin-top
 <button class="btn" id="sumcopy">Copy</button> <button class="btn ghost" id="sumclose">Close</button> <span class="hint" id="sumstatus"></span>
 </div>
 
-<div class="tabs" role="tablist"><button role="tab" data-tab="pipe" aria-selected="true">Candidates</button><button role="tab" data-tab="match" aria-selected="false">Match one CV</button></div>
+<div class="tabs" role="tablist"><button role="tab" data-tab="pipe" aria-selected="true">Candidates</button><button role="tab" data-tab="match" aria-selected="false">Match one CV</button><button role="tab" data-tab="mem" aria-selected="false">Team members</button></div>
 
 <section id="t-pipe">
 <div class="panel">
@@ -113,6 +114,14 @@ footer{background:#0b1f3a;color:#c9d8ee;padding:26px 0;font-size:14px;margin-top
 <div id="mstatus" role="status"></div>
 </div>
 <div id="mres"></div>
+</section>
+
+<section id="t-mem" hidden>
+<div class="panel">
+<h2>Team members</h2>
+<p class="hint">Everyone who wrote their name on this page, with what they did.</p>
+<div id="memlist" class="tbw"></div>
+</div>
 </section>
 </main>
 <footer><div class="in"><b style="color:#fff">talentAI</b> · Built for the AIESEC iGT team. Scores are suggestions to support your review.</div></footer>
@@ -191,7 +200,7 @@ window.TALENTAI_CONFIG={endpoint:"https://polished-dawn-05b9talentai.anasmah941.
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const STATUSES=["To contact","Contacted","Sent to provider","Accepted","Rejected"];
-let sample=null,db=null,fileApi=null,POOLS=[],CANDS=[],ST={},NOTES=[],busy=false,pending=false,last=null,sumCtx=null;
+let sample=null,db=null,fileApi=null,POOLS=[],CANDS=[],ST={},NOTES=[],MEM={},busy=false,pending=false,last=null,sumCtx=null;
 const openN={},drafts={};
 const LVN=["Missing","Basic","Good","Expert"];
 const lvl=m=>m.level!=null?m.level:(m.found?1:0);
@@ -214,6 +223,7 @@ const mstatus=(t,err)=>{const s=$("#mstatus");s.textContent=t;s.className=err?"e
   db.collection("cands").onSnapshot(s=>{CANDS=s.docs.map(d=>({...d.data(),id:d.id}));safeRender()},()=>{});
   db.collection("status").onSnapshot(s=>{ST={};s.docs.forEach(d=>{ST[d.id]=d.data()});safeRender()},()=>{});
   db.collection("notes").onSnapshot(s=>{NOTES=s.docs.map(d=>({...d.data(),id:d.id}));safeRender()},()=>{});
+  db.collection("members").onSnapshot(s=>{MEM={};s.docs.forEach(d=>{MEM[d.id]=d.data()});safeRender()},()=>{});
 })();
 
 function safeRender(){
@@ -223,7 +233,23 @@ function safeRender(){
 }
 document.addEventListener("focusout",()=>{if(pending){pending=false;setTimeout(render,0)}});
 
-function render(){fillFilters();renderPipe();fillMatchCats()}
+function touch(){
+  const n=($("#who").value||"").trim();if(n.length<2||!db)return;
+  const id=Array.from(n.toLowerCase()).map(c=>c.charCodeAt(0).toString(36)).join("").slice(0,60);
+  MEM[id]={name:n,last:Date.now()};
+  db.doc("members/"+id).set(MEM[id]).catch(()=>{});
+}
+function renderMem(){
+  const m={};
+  const get=n=>{const k=(n||"").trim();if(!k||k==="A member")return null;const id=k.toLowerCase();return m[id]=m[id]||{name:k,notes:0,status:0,last:0}};
+  Object.values(MEM).forEach(x=>{const r=get(x.name);if(r)r.last=Math.max(r.last,x.last||0)});
+  NOTES.forEach(n=>{const r=get(n.author);if(r){r.notes++;r.last=Math.max(r.last,n.at||0)}});
+  Object.values(ST).forEach(s=>{const r=get(s.by);if(r){r.status++;r.last=Math.max(r.last,s.at||0)}});
+  const rows=Object.values(m).sort((a,b)=>b.last-a.last);
+  document.querySelector('[data-tab="mem"]').textContent="Team members"+(rows.length?" ("+rows.length+")":"");
+  $("#memlist").innerHTML=rows.length?`<table class="tb"><thead><tr><th>Name</th><th>Notes written</th><th>Statuses set</th><th>Last active</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td>${r.notes}</td><td>${r.status}</td><td>${r.last?new Date(r.last).toLocaleString():""}</td></tr>`).join("")}</tbody></table>`:'<p class="empty">No names yet. Members appear here after they write their name on this page.</p>';
+}
+function render(){fillFilters();renderPipe();fillMatchCats();renderMem()}
 function fillFilters(){
   const fp=$("#f-pool"),fs=$("#f-status"),pv=fp.value||"",sv=fs.value||"";
   fp.innerHTML='<option value="">All opportunities</option>'+POOLS.map(p=>`<option value="${esc(p.id)}">${esc((p.cat||"Other")+" · "+p.title)} (${CANDS.filter(c=>c.poolId===p.id).length})</option>`).join("");
@@ -298,19 +324,20 @@ async function openCv(fid,name){
 
 document.addEventListener("click",async e=>{
   const t=e.target.closest("button");if(!t)return;const d=t.dataset;
-  if(d.tab){document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b===t));$("#t-pipe").hidden=d.tab!=="pipe";$("#t-match").hidden=d.tab!=="match"}
+  if(d.tab){document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b===t));$("#t-pipe").hidden=d.tab!=="pipe";$("#t-match").hidden=d.tab!=="match";$("#t-mem").hidden=d.tab!=="mem"}
   if(d.view)openCv(d.view,d.fn||"cv");
   if(d.notes){openN[d.notes]=!openN[d.notes];renderPipe()}
-  if(d.addnote){const id=d.addnote,txt=(drafts[id]||"").trim();if(!txt||!db)return;drafts[id]="";try{await db.collection("notes").add({candId:id,author:who(),text:txt,at:Date.now()})}catch(err){drafts[id]=txt;flash("Could not save the note.",true)}renderPipe()}
+  if(d.addnote){const id=d.addnote,txt=(drafts[id]||"").trim();if(!txt||!db)return;drafts[id]="";try{await db.collection("notes").add({candId:id,author:who(),text:txt,at:Date.now()});touch()}catch(err){drafts[id]=txt;flash("Could not save the note.",true)}renderPipe()}
   if(d.sum){const c=CANDS.find(x=>x.id===d.sum);if(c){sumCtx={ids:[c.id],title:"Summary for the provider"};fillSummary(true)}}
   if(d.add)addToOpp(d.add);
 });
 document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.draft)drafts[t.dataset.draft]=t.value});
 document.addEventListener("change",async e=>{
   const t=e.target;
-  if(t.dataset&&t.dataset.st&&db){const id=t.dataset.st;ST[id]={status:t.value,by:who(),at:Date.now()};renderPipe();try{await db.doc("status/"+id).set(ST[id])}catch(err){flash("Could not save the status.",true)}}
+  if(t.dataset&&t.dataset.st&&db){const id=t.dataset.st;ST[id]={status:t.value,by:who(),at:Date.now()};renderPipe();try{await db.doc("status/"+id).set(ST[id]);touch()}catch(err){flash("Could not save the status.",true)}}
 });
 $("#who").oninput=e=>{try{localStorage.setItem("talentai:name",e.target.value)}catch(err){}};
+$("#who").onchange=touch;
 $("#f-pool").onchange=renderPipe;$("#f-status").onchange=renderPipe;$("#f-q").oninput=renderPipe;
 
 /* ---------- Match one CV ---------- */
