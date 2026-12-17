@@ -38,8 +38,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .tabs{display:flex;gap:6px;margin:0 0 16px;border-bottom:1px solid var(--line)}
 .tabs button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mute);font:600 15px "Public Sans",sans-serif;padding:9px 14px;cursor:pointer}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--acc)}
-.frow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
-@media(max-width:700px){.frow{grid-template-columns:1fr}}
+.frow{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:12px}
+@media(max-width:760px){.frow{grid-template-columns:1fr}}
 .gt{font-size:1.1rem;margin:22px 0 10px}
 .cand{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--card)}
 .top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
@@ -89,12 +89,27 @@ footer{background:#0b1f3a;color:#c9d8ee;padding:26px 0;font-size:14px;margin-top
 <button class="btn" id="sumcopy">Copy</button> <button class="btn ghost" id="sumclose">Close</button> <span class="hint" id="sumstatus"></span>
 </div>
 
-<div class="tabs" role="tablist"><button role="tab" data-tab="pipe" aria-selected="true">Candidates</button><button role="tab" data-tab="match" aria-selected="false">Match one CV</button><button role="tab" data-tab="mem" aria-selected="false">Team members</button></div>
+<div class="tabs" role="tablist"><button role="tab" data-tab="ov" aria-selected="true">Overview</button><button role="tab" data-tab="pipe" aria-selected="false">Candidates</button><button role="tab" data-tab="match" aria-selected="false">Match one CV</button><button role="tab" data-tab="mem" aria-selected="false">Team members</button></div>
 
-<section id="t-pipe">
+<section id="t-ov">
+<div class="panel">
+<div class="frow">
+<div><label for="o-mgr" style="margin-top:0">EP manager</label><select id="o-mgr"></select></div>
+<div><label for="o-pool" style="margin-top:0">Opportunity</label><select id="o-pool"></select></div>
+<div><label for="o-status" style="margin-top:0">Status</label><select id="o-status"></select></div>
+<div><label for="o-q" style="margin-top:0">Search an EP</label><input type="text" id="o-q" placeholder="Name"></div>
+</div>
+<p class="hint" id="o-count" style="margin:10px 0 0"></p>
+<button class="x" id="o-csv" hidden style="margin-top:8px">Download CSV</button>
+</div>
+<div class="panel tbw"><div id="ovlist"><p class="empty">Loading…</p></div></div>
+</section>
+
+<section id="t-pipe" hidden>
 <div class="panel">
 <div class="frow">
 <div><label for="f-pool" style="margin-top:0">Opportunity</label><select id="f-pool"></select></div>
+<div><label for="f-mgr" style="margin-top:0">EP manager</label><select id="f-mgr"></select></div>
 <div><label for="f-status" style="margin-top:0">Status</label><select id="f-status"></select></div>
 <div><label for="f-q" style="margin-top:0">Search a name</label><input type="text" id="f-q" placeholder="Name"></div>
 </div>
@@ -200,7 +215,7 @@ window.TALENTAI_CONFIG={endpoint:"https://polished-dawn-05b9talentai.anasmah941.
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const STATUSES=["To contact","Contacted","Sent to provider","Accepted","Rejected"];
-let sample=null,db=null,fileApi=null,POOLS=[],CANDS=[],ST={},NOTES=[],MEM={},busy=false,pending=false,last=null,sumCtx=null;
+let sample=null,db=null,dl=null,fileApi=null,POOLS=[],CANDS=[],ST={},NOTES=[],MEM={},busy=false,pending=false,last=null,sumCtx=null;
 const openN={},drafts={};
 const LVN=["Missing","Basic","Good","Expert"];
 const lvl=m=>m.level!=null?m.level:(m.found?1:0);
@@ -217,8 +232,9 @@ const mstatus=(t,err)=>{const s=$("#mstatus");s.textContent=t;s.className=err?"e
   try{sample=await window.claude.use("sample")}catch(e){}
   try{db=await window.claude.use("db")}catch(e){}
   try{fileApi=await window.claude.use("files")}catch(e){}
-  if(!db){$("#list").innerHTML='<p class="empty">The platform is not connected yet. Follow the README to connect your Cloudflare Worker.</p>';return}
-  const bad=()=>{$("#list").innerHTML='<p class="empty">Shared data could not be reached.</p>'};
+  try{dl=await window.claude.use("downloads");if(dl)$("#o-csv").hidden=false}catch(e){}
+  if(!db){$("#ovlist").innerHTML=$("#list").innerHTML='<p class="empty">The platform is not connected yet. Follow the README to connect your Cloudflare Worker.</p>';return}
+  const bad=()=>{$("#ovlist").innerHTML=$("#list").innerHTML='<p class="empty">Shared data could not be reached.</p>'};
   db.collection("pools").onSnapshot(s=>{POOLS=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.cat||"").localeCompare(b.cat||"")||(a.title||"").localeCompare(b.title||""));safeRender()},bad);
   db.collection("cands").onSnapshot(s=>{CANDS=s.docs.map(d=>({...d.data(),id:d.id}));safeRender()},()=>{});
   db.collection("status").onSnapshot(s=>{ST={};s.docs.forEach(d=>{ST[d.id]=d.data()});safeRender()},()=>{});
@@ -228,7 +244,7 @@ const mstatus=(t,err)=>{const s=$("#mstatus");s.textContent=t;s.className=err?"e
 
 function safeRender(){
   const a=document.activeElement;
-  if(a&&a.matches&&a.matches("textarea[data-draft],#f-q,#who")){pending=true;return}
+  if(a&&a.matches&&a.matches("textarea[data-draft],#f-q,#o-q,#who,input[data-mgr],input[data-reason]")){pending=true;return}
   render();
 }
 document.addEventListener("focusout",()=>{if(pending){pending=false;setTimeout(render,0)}});
@@ -241,26 +257,33 @@ function touch(){
 }
 function renderMem(){
   const m={};
-  const get=n=>{const k=(n||"").trim();if(!k||k==="A member")return null;const id=k.toLowerCase();return m[id]=m[id]||{name:k,notes:0,status:0,last:0}};
+  const get=n=>{const k=(n||"").trim();if(!k||k==="A member")return null;const id=k.toLowerCase();return m[id]=m[id]||{name:k,eps:0,rej:0,notes:0,status:0,last:0}};
   Object.values(MEM).forEach(x=>{const r=get(x.name);if(r)r.last=Math.max(r.last,x.last||0)});
+  CANDS.forEach(c=>{const r=get(managerOf(c));if(r){r.eps++;if(stOf(c)==="Rejected")r.rej++}});
   NOTES.forEach(n=>{const r=get(n.author);if(r){r.notes++;r.last=Math.max(r.last,n.at||0)}});
   Object.values(ST).forEach(s=>{const r=get(s.by);if(r){r.status++;r.last=Math.max(r.last,s.at||0)}});
   const rows=Object.values(m).sort((a,b)=>b.last-a.last);
   document.querySelector('[data-tab="mem"]').textContent="Team members"+(rows.length?" ("+rows.length+")":"");
-  $("#memlist").innerHTML=rows.length?`<table class="tb"><thead><tr><th>Name</th><th>Notes written</th><th>Statuses set</th><th>Last active</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td>${r.notes}</td><td>${r.status}</td><td>${r.last?new Date(r.last).toLocaleString():""}</td></tr>`).join("")}</tbody></table>`:'<p class="empty">No names yet. Members appear here after they write their name on this page.</p>';
+  $("#memlist").innerHTML=rows.length?`<table class="tb"><thead><tr><th>Name</th><th>EPs managed</th><th>Rejected</th><th>Notes written</th><th>Statuses set</th><th>Last active</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td>${r.eps}</td><td>${r.rej}</td><td>${r.notes}</td><td>${r.status}</td><td>${r.last?new Date(r.last).toLocaleString():""}</td></tr>`).join("")}</tbody></table>`:'<p class="empty">No names yet. Members appear here after they write their name on this page.</p>';
 }
-function render(){fillFilters();renderPipe();fillMatchCats();renderMem()}
+function render(){fillFilters();renderPipe();renderOv();fillMatchCats();renderMem()}
+const managerOf=c=>((ST[c.id]&&ST[c.id].manager)||c.manager||"").trim();
+const reasonOf=c=>(ST[c.id]&&ST[c.id].reason)||"";
+const matchMgr=(c,m)=>!m||(m==="__none"?!managerOf(c):managerOf(c)===m);
+function fillSel(sel,html,allowed){const v=sel.value||"";sel.innerHTML=html;sel.value=allowed.includes(v)?v:""}
 function fillFilters(){
-  const fp=$("#f-pool"),fs=$("#f-status"),pv=fp.value||"",sv=fs.value||"";
-  fp.innerHTML='<option value="">All opportunities</option>'+POOLS.map(p=>`<option value="${esc(p.id)}">${esc((p.cat||"Other")+" · "+p.title)} (${CANDS.filter(c=>c.poolId===p.id).length})</option>`).join("");
-  fp.value=POOLS.some(p=>p.id===pv)?pv:"";
-  fs.innerHTML='<option value="">All statuses</option>'+STATUSES.map(s=>`<option>${esc(s)}</option>`).join("");
-  fs.value=STATUSES.includes(sv)?sv:"";
+  const ms=[...new Set(CANDS.map(managerOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const poolOpts='<option value="">All opportunities</option>'+POOLS.map(p=>`<option value="${esc(p.id)}">${esc((p.cat||"Other")+" · "+p.title)} (${CANDS.filter(c=>c.poolId===p.id).length})</option>`).join("");
+  const stOpts='<option value="">All statuses</option>'+STATUSES.map(s=>`<option>${esc(s)}</option>`).join("");
+  const mgrOpts='<option value="">All managers</option>'+ms.map(m=>`<option>${esc(m)}</option>`).join("")+(CANDS.some(c=>!managerOf(c))?'<option value="__none">Not assigned</option>':"");
+  ["#f-pool","#o-pool"].forEach(s=>fillSel($(s),poolOpts,POOLS.map(p=>p.id)));
+  ["#f-status","#o-status"].forEach(s=>fillSel($(s),stOpts,STATUSES));
+  ["#f-mgr","#o-mgr"].forEach(s=>fillSel($(s),mgrOpts,[...ms,"__none"]));
 }
 const stOf=c=>(ST[c.id]&&ST[c.id].status)||STATUSES[0];
 function renderPipe(){
-  const pid=$("#f-pool").value,sv=$("#f-status").value,q=$("#f-q").value.trim().toLowerCase();
-  const base=CANDS.filter(c=>POOLS.some(p=>p.id===c.poolId)&&(!pid||c.poolId===pid)&&(!q||(c.name||"").toLowerCase().includes(q)));
+  const pid=$("#f-pool").value,mg=$("#f-mgr").value,sv=$("#f-status").value,q=$("#f-q").value.trim().toLowerCase();
+  const base=CANDS.filter(c=>POOLS.some(p=>p.id===c.poolId)&&(!pid||c.poolId===pid)&&matchMgr(c,mg)&&(!q||(c.name||"").toLowerCase().includes(q)));
   $("#counts").textContent=base.length?base.length+" candidate"+(base.length===1?"":"s")+": "+STATUSES.map(s=>s+" "+base.filter(c=>stOf(c)===s).length).join(" · "):"";
   $("#top3").hidden=!pid;
   const rows=base.filter(c=>!sv||stOf(c)===sv);
@@ -274,11 +297,32 @@ function renderPipe(){
   });
   $("#list").innerHTML=out.join("");
 }
+const poolOf=c=>POOLS.find(p=>p.id===c.poolId)||{};
+const poolName=c=>{const p=poolOf(c);return(p.cat||"Other")+" · "+(p.title||"")};
+const lastNote=c=>NOTES.filter(n=>n.candId===c.id).sort((a,b)=>b.at-a.at)[0]||null;
+function ovRows(){
+  const mg=$("#o-mgr").value,pid=$("#o-pool").value,sv=$("#o-status").value,q=$("#o-q").value.trim().toLowerCase();
+  return CANDS.filter(c=>POOLS.some(p=>p.id===c.poolId)&&matchMgr(c,mg)&&(!pid||c.poolId===pid)&&(!sv||stOf(c)===sv)&&(!q||(c.name||"").toLowerCase().includes(q)))
+    .sort((a,b)=>(managerOf(a)||"\uffff").localeCompare(managerOf(b)||"\uffff")||poolName(a).localeCompare(poolName(b))||b.score-a.score);
+}
+function renderOv(){
+  const rows=ovRows();
+  $("#o-count").textContent=rows.length?rows.length+" EP"+(rows.length===1?"":"s")+": "+STATUSES.map(s=>s+" "+rows.filter(c=>stOf(c)===s).length).join(" · "):"";
+  $("#ovlist").innerHTML=rows.length?`<table class="tb"><thead><tr><th>EP manager</th><th>Opportunity</th><th>EP</th><th>Fit</th><th>Status</th><th>Reason / last note</th><th></th></tr></thead><tbody>${rows.map(c=>{
+    const st=stOf(c),n=lastNote(c),r=reasonOf(c),s=ST[c.id]||{};
+    const why=(st==="Rejected"?`<b>${r?esc(r):"No reason written yet"}</b>`:"")+(n?`<div class="hint" style="margin:2px 0 0">${esc(n.author||"")}: ${esc((n.text||"").slice(0,140))}</div>`:"");
+    return `<tr><td>${esc(managerOf(c)||"Not assigned")}</td><td>${esc(poolName(c))}</td><td><b>${esc(c.name)}</b></td><td>${c.score}%</td><td><span class="vd ${st==="Rejected"?"no":st==="Accepted"?"ok":"mid"}">${esc(st)}</span>${s.at&&s.status?`<div class="hint" style="margin:2px 0 0">${new Date(s.at).toLocaleDateString()}</div>`:""}</td><td>${why}</td><td><button class="x" data-ovopen="${esc(c.id)}">Open</button></td></tr>`}).join("")}</tbody></table>`:'<p class="empty">'+(CANDS.length?"No EP matches these filters.":"No CVs yet. Add them on the Rank CVs page.")+'</p>';
+}
+function showTab(name){
+  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===name));
+  ["ov","pipe","match","mem"].forEach(k=>{$("#t-"+k).hidden=k!==name});
+}
 function card(c){
   const v=verdict(c),st=stOf(c),s=ST[c.id],ns=NOTES.filter(n=>n.candId===c.id).sort((a,b)=>a.at-b.at);
   return `<div class="cand"><div class="top"><span class="nm">${esc(c.name)}</span><span class="vd ${v[1]}">${v[0]}</span><span class="pc">${c.score}<small>%</small></span></div>`
   +`<p class="sum">${esc(c.summary)}</p>${mustHtml(c)}`
   +`<div class="srow"><label class="inl">Status <select data-st="${esc(c.id)}">${STATUSES.map(x=>`<option${x===st?" selected":""}>${esc(x)}</option>`).join("")}</select></label>${s&&s.by?`<span class="hint" style="margin:0">${esc(s.by)}${s.at?", "+new Date(s.at).toLocaleDateString():""}</span>`:""}</div>`
+  +`<div class="srow"><label class="inl">EP manager <input type="text" data-mgr="${esc(c.id)}" value="${esc(managerOf(c))}" placeholder="Name" style="width:170px"></label>${st==="Rejected"?`<label class="inl" style="flex:1;min-width:240px">Reason <input type="text" data-reason="${esc(c.id)}" value="${esc(reasonOf(c))}" placeholder="Why was this EP rejected?"></label>`:""}</div>`
   +`<div class="acts">${c.fileId?`<button class="x" data-view="${esc(c.fileId)}" data-fn="${esc(c.file||"cv")}">View CV</button>`:""}<button class="x" data-notes="${esc(c.id)}">Notes (${ns.length})</button><button class="x" data-sum="${esc(c.id)}">Summary for provider</button></div>`
   +(openN[c.id]?`<div class="notes">${ns.length?ns.map(n=>`<div class="note1"><b>${esc(n.author||"")}</b> <span class="hint" style="margin:0">${n.at?new Date(n.at).toLocaleString():""}</span><br>${esc(n.text)}</div>`).join(""):'<p class="empty" style="margin:0 0 8px">No notes yet.</p>'}<textarea data-draft="${esc(c.id)}" placeholder="Write a note for your team">${esc(drafts[c.id]||"")}</textarea><button class="btn" data-addnote="${esc(c.id)}">Add note</button></div>`:"")
   +`</div>`;
@@ -324,7 +368,8 @@ async function openCv(fid,name){
 
 document.addEventListener("click",async e=>{
   const t=e.target.closest("button");if(!t)return;const d=t.dataset;
-  if(d.tab){document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b===t));$("#t-pipe").hidden=d.tab!=="pipe";$("#t-match").hidden=d.tab!=="match";$("#t-mem").hidden=d.tab!=="mem"}
+  if(d.tab)showTab(d.tab);
+  if(d.ovopen){const c=CANDS.find(x=>x.id===d.ovopen);if(c){showTab("pipe");$("#f-pool").value=c.poolId;$("#f-mgr").value="";$("#f-status").value="";$("#f-q").value=c.name;renderPipe();window.scrollTo({top:0,behavior:"smooth"})}}
   if(d.view)openCv(d.view,d.fn||"cv");
   if(d.notes){openN[d.notes]=!openN[d.notes];renderPipe()}
   if(d.addnote){const id=d.addnote,txt=(drafts[id]||"").trim();if(!txt||!db)return;drafts[id]="";try{await db.collection("notes").add({candId:id,author:who(),text:txt,at:Date.now()});touch()}catch(err){drafts[id]=txt;flash("Could not save the note.",true)}renderPipe()}
@@ -333,12 +378,22 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.draft)drafts[t.dataset.draft]=t.value});
 document.addEventListener("change",async e=>{
-  const t=e.target;
-  if(t.dataset&&t.dataset.st&&db){const id=t.dataset.st;ST[id]={status:t.value,by:who(),at:Date.now()};renderPipe();try{await db.doc("status/"+id).set(ST[id]);touch()}catch(err){flash("Could not save the status.",true)}}
+  const t=e.target,d=t.dataset||{};if(!db)return;
+  if(d.st){const id=d.st;ST[id]={...(ST[id]||{}),status:t.value,by:who(),at:Date.now()};render();try{await db.doc("status/"+id).set(ST[id]);touch()}catch(err){flash("Could not save the status.",true)}}
+  else if("mgr" in d){const id=d.mgr;ST[id]={...(ST[id]||{}),manager:t.value.trim()};try{await db.doc("status/"+id).set(ST[id]);touch()}catch(err){flash("Could not save the EP manager.",true)}render()}
+  else if("reason" in d){const id=d.reason;ST[id]={...(ST[id]||{}),reason:t.value.trim()};try{await db.doc("status/"+id).set(ST[id])}catch(err){flash("Could not save the reason.",true)}render()}
 });
 $("#who").oninput=e=>{try{localStorage.setItem("talentai:name",e.target.value)}catch(err){}};
 $("#who").onchange=touch;
-$("#f-pool").onchange=renderPipe;$("#f-status").onchange=renderPipe;$("#f-q").oninput=renderPipe;
+$("#f-pool").onchange=renderPipe;$("#f-mgr").onchange=renderPipe;$("#f-status").onchange=renderPipe;$("#f-q").oninput=renderPipe;
+["#o-mgr","#o-pool","#o-status"].forEach(s=>{$(s).onchange=renderOv});$("#o-q").oninput=renderOv;
+$("#o-csv").onclick=async()=>{
+  if(!dl)return;
+  const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+  const rows=ovRows().map(c=>{const p=poolOf(c),n=lastNote(c);return[managerOf(c)||"Not assigned",p.cat||"Other",p.title||"",c.name,c.score+"%",verdict(c)[0],stOf(c),stOf(c)==="Rejected"?reasonOf(c):"",n?(n.author||"")+": "+n.text:""].map(q).join(",")});
+  const data="\ufeff"+["EP manager,Category,Opportunity,EP,Score,Verdict,Status,Rejection reason,Last note"].concat(rows).join("\n");
+  try{await dl.save({filename:"talentai-ep-overview.csv",data})}catch(e){}
+};
 
 /* ---------- Match one CV ---------- */
 function fillMatchCats(){
@@ -431,12 +486,13 @@ ${text}`;
   });
   let fileId="";
   if(fobj&&fileApi&&fobj.size<=10*1024*1024){const nid=crypto.randomUUID();try{await fileApi.put(nid,fobj);fileId=nid}catch(e){}}
-  await db.collection("cands").add({poolId:pool.id,must,fileId,name:String(r.name||file),file,summary:String(r.summary||""),score:Math.max(0,Math.min(100,Math.round(+r.score))),eligible:r.eligible!==false,strengths:(r.strengths||[]).map(String),gaps:(r.gaps||[]).map(String),created:Date.now()});
+  await db.collection("cands").add({poolId:pool.id,manager:($("#who").value||"").trim(),must,fileId,name:String(r.name||file),file,summary:String(r.summary||""),score:Math.max(0,Math.min(100,Math.round(+r.score))),eligible:r.eligible!==false,strengths:(r.strengths||[]).map(String),gaps:(r.gaps||[]).map(String),created:Date.now()});
 }
 
 async function addToOpp(pid){
   if(busy||!last)return;
   const p=POOLS.find(x=>x.id===pid);if(!p)return;
+  if(!($("#who").value||"").trim()){mstatus("Write your name at the top of the page first. You will be the EP manager of this CV.",true);return}
   busy=true;mstatus("Scoring the CV for "+p.title+"…");
   try{
     await scoreInto(p,last.text,last.name,last.fobj);
